@@ -7,7 +7,7 @@
 [![Model on Hugging Face](https://img.shields.io/badge/model-Hugging%20Face-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/hectorvh/gpradar-hyperbola-yolo)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fgpradar.hectorvh.com&label=live%20demo&up_message=online&down_message=offline)](https://gpradar.hectorvh.com)
 [![Last commit](https://img.shields.io/github/last-commit/hectorvh/GPRadar)](https://github.com/hectorvh/GPRadar/commits/main)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24339787.svg)](https://doi.org/10.5281/zenodo.24339787)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24763612.svg)](https://doi.org/10.5281/zenodo.24763612)
 
 Version 2.0.0
 see [CHANGELOG.md](CHANGELOG.md).
