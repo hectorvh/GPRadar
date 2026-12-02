@@ -35,7 +35,7 @@ The antenna does not only "see" straight down; its beam is a wide cone. So the p
 - Moving away: the path gets longer → the arms bend down → **hyperbola**.
 - The **shape depends on v**: a fast (dry) ground gives a wide, flat hyperbola; a slow (wet) ground gives a narrow, steep one.
 
-This is the useful part: fitting a hyperbola gives **x₀, d and v at the same time**. It is what `labels.py` (box from geometry) and `hyperbola_fit.py` (depth and velocity from detections) are built on.
+This is the useful part: fitting a hyperbola gives **x₀, d and v at the same time**. It is what `src/05a_render_synthetic.py` (box from geometry) and `src/09a_hyperbola_fit.py` (position, depth and circle from detections) are built on. Section 9 turns the fit into a circle.
 
 Note: a buried pipe is a point in 2D (cross-section). Crossing the pipe at 90° gives the cleanest hyperbola; at an angle, it gets wider.
 
@@ -163,3 +163,24 @@ Two text files travel with the profiles:
 - `TraceCoordinates.txt` gives latitude and longitude (NAD83) for some traces. Positions came from a handheld GPS with a stated resolution of about 10 feet, and tree cover or cloud can make that worse. The coordinate is a place on the line, not a depth.
 
 The survey target was the aquifer framework, not a mapped pipe. A hyperbola in these lines may be a buried object, a contact, or interference (the markers mention a vehicle and possible pipes along Reedy Creek). Nothing in the raw release labels those events. The synthetic pipe scans in `data/sim/` are the records that have a known target position and permittivity.
+
+## 9. From hyperbola to circle
+
+A detector box says "a hyperbola is here". `src/09a_hyperbola_fit.py` turns it into a buried circle: horizontal position x₀, top depth, centre depth and radius R, in metres. It needs εr; the hyperbola alone does not give a reliable velocity (see the crossing angle below).
+
+**Velocity and the apex.** v = c / √εr. The apex is the shortest two-way time t₀, the path to the top of the target, so the top depth is **d = v · t₀ / 2**. Time t₀ is counted from the moment of transmission, not from the start of the record: on raw data that moment is the direct-wave peak minus s / c, the time the wave takes to cross the antenna offset s through the air.
+
+**The circle equation.** Each antenna sees the nearest point of a circle of radius R centred at (x₀, z_c), so each leg is the distance to the centre minus R:
+
+- Monostatic (transmitter and receiver together): **t(x) = (2/v) · (√(z_c² + (x − x₀)²) − R)**
+- Bistatic, offset s, x the antenna midpoint: **t(x) = [√(z_c² + (x − x₀ − s/2)²) + √(z_c² + (x − x₀ + s/2)²) − 2R] / v**
+
+With R = 0 this is the point-target hyperbola of section 3. The top depth is z_c − R.
+
+**Why the radius is poorly constrained.** The apex fixes the top, z_c − R. Away from the apex the curve depends on z_c (how sharply the arms bend), so R and z_c trade off: a deeper centre with a larger radius makes almost the same curve. A target small against the wavelength (a 1 cm pipe under a 10 cm wavelength) changes the curve by less than the picks scatter, so R is not measured at all. On the simulations, x₀ and the top are good to a few millimetres at every validation level, and the radius is not; the numbers are in `results/circle_fit_validation.csv` and [gpr_signal_processing.md](gpr_signal_processing.md).
+
+**Layered soil.** With layers, one velocity cannot be right everywhere. The time-average velocity down to the target top, **v_eff = d / Σ (hᵢ / vᵢ)** for layers of thickness hᵢ and velocity vᵢ, gives the right vertical two-way time and so the right top depth. The arms travel at angles and refract at each layer, so their shape follows a different average, and the straight-ray circle absorbs that mismatch in R.
+
+**Crossing angle.** The fit assumes the line crosses the pipe at 90°. At an angle θ the antenna's distance to the pipe is (x − x₀) · sin θ, so the hyperbola is wider, and a fit with free velocity returns **v / sin θ**. With εr known, **sin θ = v / v_fitted**. A circle with a real radius also flattens the arms, so this angle reads a little low for large targets.
+
+**Plan maps.** One radargram gives position along the line and depth. Several lines with known trace positions (parallel lines at a known spacing, or GNSS per trace) put each circle on a map. Circles on neighbouring lines at a similar depth, joined in the direction their crossing angles allow, are one linear feature (a pipe); a circle with no partner is a point (a boulder or void). `src/10a_plan_view.py` does this. Linking only makes sense when lines are parallel and close, a few metres apart. The USGS lines are not a grid: only Dinner Point Avenue is kept in `data/raw/`, and among the ten lines in its coordinate file the only close parallel pair is one road driven in both directions (Stafford Avenue).

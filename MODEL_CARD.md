@@ -93,6 +93,7 @@ The project tested whether pre-training on synthetic gprMax B-scans (400 MHz fie
 - The antenna frequency of the training data is not recorded. Performance on other antennas, soils or acquisition settings is unknown.
 - Expects preprocessed B-scan images similar to the training set; it does not process raw radar files.
 - A research prototype, not validated for field use or safety-critical utility locating.
+- Depths and circles derived from detections (`src/09a_hyperbola_fit.py`) assume one constant velocity from a given εr. On layered soil that is the time-average velocity above the target, and the circle absorbs the rest of the error. Horizontal position and top depth were good to a few millimetres on the simulations; radius estimates were not, and for targets small against the wavelength (the 1 cm pipes) they are unreliable (see `results/circle_fit_validation.csv`).
 
 ## License and citation
 

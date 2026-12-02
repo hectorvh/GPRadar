@@ -1,0 +1,78 @@
+{
+ "type": "FeatureCollection",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "local"
+  }
+ },
+ "note": "Coordinates are projected metres in local, not longitude/latitude.",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "feature_id": 0,
+    "kind": "linear",
+    "mean_top_depth_m": 0.7995,
+    "n_lines": 6,
+    "lines": [
+     "L1",
+     "L2",
+     "L3",
+     "L4",
+     "L5",
+     "L6"
+    ],
+    "azimuth_deg": 30.01
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      2.555,
+      0.0
+     ],
+     [
+      3.134,
+      1.0
+     ],
+     [
+      3.71,
+      2.0
+     ],
+     [
+      4.288,
+      3.0
+     ],
+     [
+      4.866,
+      4.0
+     ],
+     [
+      5.443,
+      5.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "feature_id": 1,
+    "kind": "point",
+    "mean_top_depth_m": 0.4984,
+    "n_lines": 1,
+    "lines": [
+     "L4"
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     1.2,
+     3.0
+    ]
+   }
+  }
+ ]
+}

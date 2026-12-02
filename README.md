@@ -9,7 +9,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/hectorvh/GPRadar)](https://github.com/hectorvh/GPRadar/commits/main)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24339787.svg)](https://doi.org/10.5281/zenodo.24339787)
 
-Simulated and processed ground-penetrating radar (GPR) profiles. gprMax builds the synthetic B-scans. GPRPy is available for field profiles. Short notes on travel time and hyperbolas are in [gpr_basics.md](gpr_basics.md). Signal processing is in [gpr_signal_processing.md](gpr_signal_processing.md). Detection with YOLO is in [gpr_yolo.md](gpr_yolo.md).
+Version 2.0.0 — see [CHANGELOG.md](CHANGELOG.md).
+
+Simulated and processed ground-penetrating radar (GPR) profiles. gprMax builds the synthetic B-scans. GPRPy is available for field profiles. Short notes on travel time and hyperbolas are in [gpr_basics.md](gpr_basics.md). Signal processing is in [gpr_signal_processing.md](gpr_signal_processing.md). Detection with YOLO is in [gpr_yolo.md](gpr_yolo.md). Detections can now be turned into buried circles (position, top depth, radius) and placed as points and pipes on a plan map (`src/09a_hyperbola_fit.py`, `src/10a_plan_view.py`).
 
 **Try it online: <https://gpradar.hectorvh.com>.** The trained detector runs behind a small web interface ([GPRadar-UI](https://github.com/hectorvh/GPRadar-UI)) and service ([GPRadar-API](https://github.com/hectorvh/GPRadar-API)); the model is on Hugging Face as [hectorvh/gpradar-hyperbola-yolo](https://huggingface.co/hectorvh/gpradar-hyperbola-yolo). Upload a B-scan or a gprMax output, or run one of the bundled samples (`src/07a_export_demo_samples.py`).
 
@@ -22,7 +24,7 @@ Each step is one `make` target. Every target runs its script in the right conda 
 Without downloading anything, a reviewer can run the tests and a demo on the small committed sample in `data/sample/` (3 MB):
 
 ```bash
-make test    # 58 tests; without the full data, 55 pass on data/sample/ and 3 are skipped
+make test    # 89 tests; without the full data, 86 pass on data/sample/ and 3 are skipped
 make demo    # figures/demo/*.png in about 15 s
 ```
 
@@ -45,6 +47,9 @@ make demo    # figures/demo/*.png in about 15 s
 | Ship candidate | `compare` | gprdet | `runs/detect/`, results | printed table | seconds |
 | ONNX export | `export-onnx` | gprdet | shipped `best.pt` | `best.onnx`, parity table | under a minute |
 | Web demo samples | `demo-samples` | gprMax-v4, then gprdet | raw images, scenes, `best.onnx` | `exports/demo_samples/` | seconds |
+| Circle-fit validation | `fit-validate` | gprMax-v4, gprdet for the yolo level if present | scenes (or the sample scene), pipe study, `best.onnx` if present | `results/circle_fit_validation.csv`, `figures/circle_fit_errors.*`, `figures/circle_fit_example.png` | not timed |
+| Migration check | `migration` | gprMax-v4 | as `fit-validate` | `results/migration_validation.csv`, `figures/migration_check.png` | not timed |
+| Plan view | `plan-view` (`USGS=1` adds the USGS lines) | gprMax-v4 | synthetic lines; `data/raw/usgs_forsythe/` with `USGS=1` | `results/plan_view_points.csv`, `results/plan_view_features.geojson`, `figures/plan_view.png` | not timed |
 | Sample data | `sample-data` | gprMax-v4 | the full data | `data/sample/` | 6 s |
 
 Notes:
@@ -104,12 +109,19 @@ Notes:
 | `src/07a_export_demo_samples.py` | Pick and export the web demo samples (2 Mendeley train images, 1 val scene), manifest and golden detections. |
 | `test/07a_test_demo_samples.py` | Checks test-id refusal, manifest fields and the scene `.npz` round trip. |
 | `src/08a_demo.py` | Quick demo on `data/sample/` only: processed scans and (with gprdet) detections in `figures/demo/`. |
+| `src/09a_hyperbola_fit.py` | Turns a detection box into a circle: picks, time reference, circle fit (x₀, top, centre, radius) and free-velocity cross-check. |
+| `test/09a_test_hyperbola_fit.py` | Checks recovery on analytic and synthetic B-scans, the time-reference sign, refinement clipping, edge picks, and the sample scene. |
+| `src/09b_validate_circle_fit.py` | Validates the circle fit on simulations at three levels (true curve, ground-truth box, detector box); `--migration` and `--gain-compare` checks. Has no test file of its own; it runs on the modules tested above. |
+| `src/09c_migration.py` | Stolt (F-K) and Kirchhoff migration after detection, the depth axis and focus points. |
+| `test/09c_test_migration.py` | Checks the focus of a point diffractor, Stolt against Kirchhoff, a wrong velocity, `run_chain` against the web chain, and the SEC gain. |
+| `src/10a_plan_view.py` | Places circles on a map from GNSS or a line grid and links them into pipes across lines; synthetic demo and USGS lines. |
+| `test/10a_test_plan_view.py` | Checks the demo pipe orientation and depth, the boulder as a point, the crossing angle, and the projection distance. |
 | `data/synth/real_train_box_stats.json` | Train-only real box width/height fractions. |
 | `data/synth/field_400mhz/` | Synthetic YOLO set (images/labels gitignored; manifest tracked). |
 | `environment-gprmax.yml` | Conda environment for gprMax output, processing, and tests. |
 | `environment-gprpy.yml` | Conda environment for the GPRPy reference script. |
 | `environment-det.yml` | Conda environment for YOLO detection (`gprdet`). |
-| `results/` | Detection CSVs and training logs (`detection_results.csv`, `detection_summary.csv`). |
+| `results/` | Detection CSVs and training logs (`detection_results.csv`, `detection_summary.csv`); circle-fit, migration and plan-view outputs. |
 | `data/sim/` | Cylinder A-scan, the pipe-study B-scans, and field-scale scenes. |
 | `figures/` | Plots, including detection result and example grids. |
 

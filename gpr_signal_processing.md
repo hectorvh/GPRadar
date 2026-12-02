@@ -8,6 +8,8 @@ A B-scan is one array shaped `(samples, traces)`. Each column is one trace. Samp
 
 **GPRPy** reads field files, plots them, and applies the usual processing chain (dewow, gain, background removal, migration). Here it is the reference implementation, not the code under test. `src/02c_gprpy_reference.py` runs GPRPy's dewow (32 samples, 25 ns) and AGC (64 samples, 50 ns) on the Dinner Point Avenue profile and saves the arrays. `src/03b_compare_gprpy.py` repeats those two steps with this repository's functions. The windows are not identical: GPRPy's interior window is one sample longer and centred on the sample, and its AGC divides by the L2 norm of the window rather than by the RMS. Dewow still agrees. AGC agrees in shape and differs by a nearly constant scale of about √64.
 
+## Processing steps and their order
+
 The processing order in `src/02b_preprocessing.py` is:
 
 1. **Time zero.** Find the first break on each trace and shift it to sample 0. Later times then share an origin. This is alignment, not a filter.
@@ -16,4 +18,35 @@ The processing order in `src/02b_preprocessing.py` is:
 4. **Band-pass.** Keep about half to twice the antenna frequency. Energy below that is leftover wow. Energy above it is noise. Zero phase keeps the arrival time.
 5. **Gain.** Multiply by a power of travel time (`gain_tpow`), or divide by a running RMS (`gain_agc`). Spreading and absorption make a deep reflection weaker. Gain restores its visibility. It also raises whatever noise is left in the quiet part of the trace. A small constant (1e-8) keeps a silent sample from being divided by zero.
 
-Steps 2–4 are the denoise. Step 5 is display. Migration, which would collapse the hyperbola to a point, is not in this chain. It needs a velocity, and a wrong velocity moves the target.
+Steps 2–4 are the denoise. Step 5 is display. Migration is not in this chain; it comes after detection (below).
+
+**Why the order matters.** Two steps are fixed by what they do to each trace. Time zero comes first: it shifts each trace by its own amount, and the mean trace only cancels the direct wave once those arrivals line up. Gain comes last: AGC scales each trace by its own running RMS, so after it the direct wave no longer has the same amplitude on every trace and the mean trace no longer cancels it, and any gain applied before the band-pass would boost the noise the filter is meant to remove. Dewow, background removal and band-pass are all linear and act along different axes, so between themselves their order changes little beyond the record edges; the order above is the usual one.
+
+`run_chain` in `src/02b_preprocessing.py` runs any subset of these steps, always in this order, with the windows of the web samples: dewow and AGC over three centre periods, a band from half to twice the centre frequency. With every step on it reproduces the chain used for the training crops and the web samples (`src/05a_render_synthetic.py`, `src/07a_export_demo_samples.py`) bit for bit; a test checks that on the sample scene. For an image (`kind="image"`) time zero never runs, because an image has no first break.
+
+**AGC or SEC.** Both are the last step and both make deep reflections visible, in different ways.
+
+- **AGC** (automatic gain control) divides each sample by the RMS of a short window around it. Every part of every trace ends up at a similar level. That is easy to look at and is what the detector was trained on, but it removes true relative amplitudes: a strong and a weak reflector look alike, and so do a metal pipe and a plastic one.
+- **SEC** (spreading and exponential compensation, `gain_sec`) multiplies every trace by the same curve, g(t) = (t / t_ref)^p · exp(α · v · t), capped at a maximum gain and 1 before t_ref (one centre period). The power p undoes geometric spreading, and α (in nepers per metre, dB/m ÷ 8.686) undoes absorption along the two-way path. Relative amplitudes between traces and between reflectors are kept, so polarity and strength can still be compared.
+
+Choose AGC for display and for the detector. Choose SEC when amplitude matters: comparing reflectors, reading polarity, or mapping attenuation. To pick α, start from the low-loss attenuation of the soil, **α ≈ 1.69 · σ / √εr** in dB/m with σ in mS/m (`attenuation_db_m_from_soil`), the same rule as the absorption formula in [gpr_basics.md](gpr_basics.md), and adjust until the deep part of the record neither fades nor grows.
+
+How much the detector loses on SEC images is measured by `python src/09b_validate_circle_fit.py run --gain-compare --levels none`, which runs the detector on the field scenes with AGC and with SEC (default α, and α from each scene's soil) and writes recall, false boxes per scan and the median circle top-depth error per gain to `results/gain_comparison.csv`. It needs the ONNX detector, which was not on the machine that made this release, so no numbers are given here yet.
+
+## Migration after detection
+
+Migration moves each reflection back to the place it came from, so a hyperbola collapses to a compact spot at the target's top. It runs after detection, on the same processed record. The detector is trained on hyperbolas, the shape an unmigrated record shows, so migrated data is never fed to it.
+
+`stolt_migrate` in `src/09c_migration.py` is constant-velocity F-K (Stolt) migration. It treats the record as the wavefield of sources on the reflectors that all fire at t = 0 and travel at v / 2 (the exploding reflector). A 2D Fourier transform takes the record to frequency ω and horizontal wavenumber kx; each point is moved to its vertical wavenumber kz through ω = (v / 2) · √(kx² + kz²), scaled by the Jacobian, and transformed back. Output time is 2z / v, so depth is v · t / 2. The record is zero-padded and its edges tapered so that events do not wrap around. `kirchhoff_migrate`, a slow diffraction sum, is kept to cross-check it.
+
+**Reading the velocity.** With the right velocity the hyperbola closes onto the target's top. Too slow a velocity leaves it partly open, an arch with its arms still down (under-migrated). Too fast a velocity overshoots into an upward "smile" (over-migrated). `make migration` migrates each simulated target at 0.8, 1.0 and 1.2 times the effective velocity and writes `results/migration_validation.csv` and `figures/migration_check.png`; at the true velocity the median focus lies 6.6 mm from the true top over 11 targets, against 12.8 mm at 0.8 v and 4.8 mm at 1.2 v. Distance alone is therefore a weak test: depth is v · t / 2 at the velocity used, and a large target (a 20 cm void) focuses more tightly a little above its true velocity, because its reflection is the hyperbola of its centre. The shape of the image (open, closed, smile) is the check; the focus brightness only drops reliably for small targets.
+
+**Assumptions.** Zero offset: transmitter and receiver are treated as one point, so the antenna offset is ignored; that is small for targets much deeper than the offset and not for the 4 cm pipe-study offset over 5 to 9 cm depths. Constant velocity: one velocity for the whole section. On layered soil use the time-average velocity down to the depth of interest; reflectors above and below it are focused with the wrong velocity.
+
+## Files
+
+- `src/02b_preprocessing.py`: the processing steps, `run_chain`, `gain_sec` and `attenuation_db_m_from_soil`.
+- `src/02c_gprpy_reference.py` and `src/03b_compare_gprpy.py`: the GPRPy reference and the comparison.
+- `src/03a_plot_preprocessing.py`: figures of each step and of the spectrum.
+- `src/09c_migration.py`: Stolt and Kirchhoff migration, the depth axis and focus points.
+- `test/02b_test_preprocessing.py` and `test/09c_test_migration.py`: their tests.

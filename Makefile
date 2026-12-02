@@ -12,6 +12,7 @@ GPRPY_ENV  ?= gprpy
 DET_ENV    ?= gprdet
 PYTHON     ?= python
 CONFIRM    ?= 0
+USGS       ?= 0
 N_SCENES   ?= 200
 SCENE_MIN  ?= 10
 
@@ -29,7 +30,7 @@ export MPLBACKEND := Agg
 .DEFAULT_GOAL := help
 .PHONY: help test figures-sim figure-real gprpy-reference gprpy-compare inventory \
 	split scenes synth real-yolo train-smoke train evaluate compare export-onnx \
-	demo-samples sample-data demo
+	demo-samples fit-validate migration plan-view sample-data demo
 
 help: ## List the targets in pipeline order
 	@echo "Usage: make <target> [CONFIRM=1] [GPRMAX_ENV=...] [GPRPY_ENV=...] [DET_ENV=...]"
@@ -98,6 +99,21 @@ export-onnx: ## Export the shipped detector to ONNX and check parity on 20 train
 demo-samples: ## Web demo samples, manifest and golden detections in exports/ (07a)
 	$(SIM) src/07a_export_demo_samples.py export
 	$(DET) src/07a_export_demo_samples.py golden
+
+fit-validate: ## Validate the hyperbola-to-circle fit on simulations (09b)
+	@if [ -f $(ONNX) ] && $(CONDA) env list | grep -qE '^$(DET_ENV)[[:space:]]'; then \
+		$(SIM) src/09b_validate_circle_fit.py images || exit 1; \
+		$(DET) src/09b_validate_circle_fit.py detect || exit 1; \
+	else \
+		echo "yolo level: skipped ($(DET_ENV) environment or $(ONNX) not found)"; \
+	fi
+	$(SIM) src/09b_validate_circle_fit.py run
+
+migration: ## Migration check on simulations (09c via 09b --migration)
+	$(SIM) src/09b_validate_circle_fit.py run --migration --levels none
+
+plan-view: ## Plan view of fitted circles, synthetic demo (10a); USGS=1 adds the USGS lines
+	$(SIM) src/10a_plan_view.py $(if $(filter 1,$(USGS)),--usgs,)
 
 sample-data: ## Rebuild the small committed data/sample/ from the full data (00)
 	$(SIM) src/00_make_sample_data.py
