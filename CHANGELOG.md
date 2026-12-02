@@ -26,8 +26,9 @@ From detections to buried circles and plan maps. The detector, its weights and t
 ### Changed
 
 - The default processing chain output is unchanged: `run_chain` with every step and AGC equals the chain used for the training crops and the web samples bit for bit, checked by a test on the sample scene. The web-sample golden files do not change.
-- `environment-gprmax.yml` adds `pyproj` for the plan view.
-- `README.md`, `MODEL_CARD.md` (limitations: constant velocity, unreliable radius for small targets) and `CITATION.cff` (version 2.0.0).
+- `environment-gprmax.yml` adds `pyproj` for the plan view, and `onnxruntime` and `opencv-python-headless` (pip, same pins as GPRadar-API) for the detector level of 09b. Training still needs `gprdet`.
+- `make fit-validate` runs the detector in `gprMax-v4` when onnxruntime imports there, falls back to `gprdet` otherwise, and always runs the AGC/SEC gain comparison (`results/gain_comparison.csv`).
+- `README.md`, `MODEL_CARD.md` (limitations: constant velocity; radius unreliable on layered soil at any size and on homogeneous soil beyond the pipe-study error; no detections on the 1.5 GHz pipe study) and `CITATION.cff` (version 2.0.0).
 
 ## [1.0.0] - 2026-11-16
 

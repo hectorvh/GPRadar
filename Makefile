@@ -101,13 +101,17 @@ demo-samples: ## Web demo samples, manifest and golden detections in exports/ (0
 	$(DET) src/07a_export_demo_samples.py golden
 
 fit-validate: ## Validate the hyperbola-to-circle fit on simulations (09b)
-	@if [ -f $(ONNX) ] && $(CONDA) env list | grep -qE '^$(DET_ENV)[[:space:]]'; then \
-		$(SIM) src/09b_validate_circle_fit.py images || exit 1; \
+	@if [ ! -f $(ONNX) ]; then \
+		echo "yolo level and gain comparison: skipped ($(ONNX) not found)"; \
+	elif $(SIM) -c "import onnxruntime, cv2" >/dev/null 2>&1; then \
+		echo "yolo level: onnxruntime found in $(GPRMAX_ENV); detecting in-process"; \
+	elif $(CONDA) env list | grep -qE '^$(DET_ENV)[[:space:]]'; then \
+		$(SIM) src/09b_validate_circle_fit.py images --gain-compare || exit 1; \
 		$(DET) src/09b_validate_circle_fit.py detect || exit 1; \
 	else \
-		echo "yolo level: skipped ($(DET_ENV) environment or $(ONNX) not found)"; \
+		echo "yolo level and gain comparison: skipped (no onnxruntime in $(GPRMAX_ENV) and no $(DET_ENV) environment)"; \
 	fi
-	$(SIM) src/09b_validate_circle_fit.py run
+	$(SIM) src/09b_validate_circle_fit.py run --gain-compare
 
 migration: ## Migration check on simulations (09c via 09b --migration)
 	$(SIM) src/09b_validate_circle_fit.py run --migration --levels none

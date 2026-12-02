@@ -1,0 +1,4 @@
+gain,attenuation_db_m,n_scans,n_targets,recall,false_boxes_per_scan,median_abs_top_error_m,n_fits
+agc,,2,3,1,1,0.183826,3
+sec_default,2.0,2,3,1,0,0.122768,3
+sec_soil,"from soil, median 6.02",2,3,0.666667,0.5,0.063376,2
