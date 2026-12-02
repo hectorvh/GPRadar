@@ -100,6 +100,9 @@ demo-samples: ## Web demo samples, manifest and golden detections in exports/ (0
 	$(SIM) src/07a_export_demo_samples.py export
 	$(DET) src/07a_export_demo_samples.py golden
 
+# Two runs each: the committed data (results/*.csv and the figures), then the
+# full scenes, if present, into results/*_full.csv only (09b --full; it does
+# nothing without data/sim/scenes).
 fit-validate: ## Validate the hyperbola-to-circle fit on simulations (09b)
 	@if [ ! -f $(ONNX) ]; then \
 		echo "yolo level and gain comparison: skipped ($(ONNX) not found)"; \
@@ -108,13 +111,17 @@ fit-validate: ## Validate the hyperbola-to-circle fit on simulations (09b)
 	elif $(CONDA) env list | grep -qE '^$(DET_ENV)[[:space:]]'; then \
 		$(SIM) src/09b_validate_circle_fit.py images --gain-compare || exit 1; \
 		$(DET) src/09b_validate_circle_fit.py detect || exit 1; \
+		$(SIM) src/09b_validate_circle_fit.py images --gain-compare --full || exit 1; \
+		$(DET) src/09b_validate_circle_fit.py detect --full || exit 1; \
 	else \
 		echo "yolo level and gain comparison: skipped (no onnxruntime in $(GPRMAX_ENV) and no $(DET_ENV) environment)"; \
 	fi
 	$(SIM) src/09b_validate_circle_fit.py run --gain-compare
+	$(SIM) src/09b_validate_circle_fit.py run --gain-compare --full
 
 migration: ## Migration check on simulations (09c via 09b --migration)
 	$(SIM) src/09b_validate_circle_fit.py run --migration --levels none
+	$(SIM) src/09b_validate_circle_fit.py run --migration --levels none --full
 
 plan-view: ## Plan view of fitted circles, synthetic demo (10a); USGS=1 adds the USGS lines
 	$(SIM) src/10a_plan_view.py $(if $(filter 1,$(USGS)),--usgs,)

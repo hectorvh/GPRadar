@@ -214,7 +214,8 @@ def fit_circle(
     "poor_fit" when rms_ns exceeds a quarter of the centre period (from
     frequency_mhz), or 1 ns without a frequency; "radius_unresolved" when
     radius_std_m exceeds radius_m, or cannot be computed. The values are still
-    returned in the last two cases.
+    returned in the last two cases. ``reason`` says which rule set the status
+    in a few words, and is None when the status is "ok".
     """
 
     v = float(velocity_m_ns)
@@ -224,6 +225,7 @@ def fit_circle(
     result = _empty_fit(len(x), v, offset_m)
     if len(x) < MIN_PICKS:
         result["status"] = "too_few_picks"
+        result["reason"] = f"fewer than {MIN_PICKS} picks"
         return result
 
     f_scale = _default_f_scale(x, t) if f_scale_ns is None else float(f_scale_ns)
@@ -273,7 +275,7 @@ def fit_circle(
             "f_scale_ns": f_scale,
         }
     )
-    result["status"] = _fit_status(result, frequency_mhz)
+    result["status"], result["reason"] = _fit_status_reason(result, frequency_mhz)
     return result
 
 
@@ -293,8 +295,8 @@ def fit_velocity(
     and this one is kept apart.
 
     Returns a dict with fitted_velocity_m_ns, fitted_eps_r, velocity_std_m_ns,
-    x0_m, top_depth_m, centre_depth_m, rms_ns, n_picks and status
-    ("ok" or "too_few_picks").
+    x0_m, top_depth_m, centre_depth_m, rms_ns, n_picks, status
+    ("ok" or "too_few_picks") and reason (None when "ok").
     """
 
     x, t = _clean_picks(x_m, twt_ns)
@@ -311,7 +313,10 @@ def fit_velocity(
         "radius_m": radius,
         "offset_m": float(offset_m),
         "status": "too_few_picks",
+        "reason": f"fewer than {MIN_PICKS} picks",
     }
+    if not np.isfinite(radius) or radius < 0:
+        result["reason"] = "no radius to hold fixed"
     if len(x) < MIN_PICKS or not np.isfinite(radius) or radius < 0:
         return result
 
@@ -356,6 +361,7 @@ def fit_velocity(
             "centre_depth_m": top + radius,
             "rms_ns": float(np.sqrt(np.mean(residuals**2))),
             "status": "ok",
+            "reason": None,
         }
     )
     return result
@@ -441,6 +447,23 @@ def circles_from_detections(
     curve. If dropping them leaves fewer than 5 picks, the status is
     "too_few_picks".
 
+    After the final fit, three plausibility checks look at the circle against
+    the box and the record, in this order. A weak box can fit a curve that is
+    nearly flat, with a top stuck on the depth bound or a radius of metres,
+    and still pass the RMS rule.
+
+    - top_depth_m within one sample's depth of the surface (v * dt / 2):
+      "poor_fit", "top on the surface bound";
+    - radius_m larger than half the box width in metres: "radius_unresolved",
+      "radius larger than the box";
+    - centre_depth_m deeper than the record (v * record length / 2):
+      "radius_unresolved", "centre below the record".
+
+    They run on fits that ``fit_circle`` left "ok" or "radius_unresolved"; the
+    first that fires sets status and reason, except that a "radius_unresolved"
+    fit keeps its own reason unless its top is on the bound. They change only
+    status and reason, never the fitted values.
+
     ``time_reference_ns``, when given, is the record time of transmission and
     replaces the estimate from ``data``. Pass it when ``data`` is a processed
     record whose direct wave was removed (mean-trace removal): take it from
@@ -448,7 +471,7 @@ def circles_from_detections(
 
     Returns one dict per box, in the same order: the ``fit_circle`` fields plus
     box, n_picks, n_columns, n_edge_picks, refine_limits_samples, eps_r,
-    time_reference_ns, warnings and, with free_velocity, fitted_velocity_m_ns
+    time_reference_ns, warnings, reason and, with free_velocity, fitted_velocity_m_ns
     and fitted_eps_r.
     """
 
@@ -474,7 +497,7 @@ def circles_from_detections(
     for box in boxes:
         traces, record_ns, _amp, n_columns, edges = _pick_box(env, dt_ns, box, min_rel_amp)
         columns = _box_columns(box, env.shape[1])
-        _x_min, y_min, _x_max, y_max = _box_tuple(box)
+        box_x_min, y_min, box_x_max, y_max = _box_tuple(box)
         # Re-picking may reach half a period past the box, never further.
         limits = (
             max(y_min - half_window_ns / dt_ns, 0.0),
@@ -513,6 +536,9 @@ def circles_from_detections(
             )
 
         row = dict(fit)
+        row["status"], row["reason"] = _plausibility(
+            fit, velocity, dt_ns, env.shape[0], (box_x_max - box_x_min) * spacing
+        )
         row.update(
             {
                 "box": _box_tuple(box),
@@ -751,17 +777,44 @@ def _empty_fit(n_picks, velocity_m_ns, offset_m):
         "radius_std_m": np.nan,
         "f_scale_ns": np.nan,
         "status": "ok",
+        "reason": None,
     }
 
 
 def _fit_status(result, frequency_mhz):
-    limit_ns = 0.25 * _period_ns(frequency_mhz) if frequency_mhz else 1.0
+    return _fit_status_reason(result, frequency_mhz)[0]
+
+
+def _fit_status_reason(result, frequency_mhz):
+    if frequency_mhz:
+        limit_ns, limit_text = 0.25 * _period_ns(frequency_mhz), "a quarter period"
+    else:
+        limit_ns, limit_text = 1.0, "1 ns"
     if result["rms_ns"] > limit_ns:
-        return "poor_fit"
+        return "poor_fit", f"rms above {limit_text}"
     radius_std = result["radius_std_m"]
-    if not np.isfinite(radius_std) or radius_std > result["radius_m"]:
-        return "radius_unresolved"
-    return "ok"
+    if not np.isfinite(radius_std):
+        return "radius_unresolved", "radius uncertainty not computable"
+    if radius_std > result["radius_m"]:
+        return "radius_unresolved", "radius uncertainty larger than the radius"
+    return "ok", None
+
+
+def _plausibility(fit, velocity_m_ns, dt_ns, n_samples, box_width_m):
+    """Status and reason after the checks of the circle against box and record."""
+
+    status, reason = fit["status"], fit.get("reason")
+    if status not in ("ok", "radius_unresolved"):
+        return status, reason
+    if fit["top_depth_m"] <= velocity_m_ns * dt_ns / 2.0:
+        return "poor_fit", "top on the surface bound"
+    if status != "ok":
+        return status, reason
+    if fit["radius_m"] > box_width_m / 2.0:
+        return "radius_unresolved", "radius larger than the box"
+    if fit["centre_depth_m"] > velocity_m_ns * n_samples * dt_ns / 2.0:
+        return "radius_unresolved", "centre below the record"
+    return status, reason
 
 
 def _period_ns(frequency_mhz):

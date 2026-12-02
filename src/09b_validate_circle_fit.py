@@ -37,6 +37,15 @@ Two optional checks ride on the same cases:
   much the AGC-trained detector loses (results/gain_comparison.csv).
 
 ``--levels none`` runs only the checks.
+
+Committed and full results are kept apart. A plain run reads only the
+committed data (the sample scene and the pipe study) and writes
+results/circle_fit_validation.csv, gain_comparison.csv,
+migration_validation.csv and the figures, so they match on every machine.
+``--full`` adds up to ``--max-scenes`` (default 50) full scenes from
+``--scenes-dir`` and writes only the ``*_full.csv`` files, never the
+committed CSVs or the figures; its detector images and boxes go to
+runs/circle_fit_full/. Without full scenes ``--full`` does nothing.
 """
 
 from __future__ import annotations
@@ -69,6 +78,14 @@ EXAMPLE_FIGURE = ROOT / "figures" / "circle_fit_example.png"
 MIGRATION_CSV = ROOT / "results" / "migration_validation.csv"
 MIGRATION_FIGURE = ROOT / "figures" / "migration_check.png"
 GAIN_CSV = ROOT / "results" / "gain_comparison.csv"
+# Full-data run (--full): its own CSVs, and detector files outside results/.
+FULL_CSV = ROOT / "results" / "circle_fit_validation_full.csv"
+MIGRATION_FULL_CSV = ROOT / "results" / "migration_validation_full.csv"
+GAIN_FULL_CSV = ROOT / "results" / "gain_comparison_full.csv"
+FULL_WORK = ROOT / "runs" / "circle_fit_full"
+FULL_INPUTS = FULL_WORK / "circle_fit_yolo_inputs.npz"
+FULL_BOXES = FULL_WORK / "circle_fit_yolo_boxes.json"
+FULL_MAX_SCENES = 50
 VELOCITY_SCALES = (0.8, 1.0, 1.2)
 GAIN_VARIANTS = ("agc", "sec_default", "sec_soil")
 LEVELS = ("curve", "gt_box", "yolo")
@@ -90,7 +107,7 @@ CSV_FIELDS = (
     "x0_m", "x0_std_m", "top_depth_m", "top_depth_std_m", "centre_depth_m",
     "centre_depth_std_m", "radius_m", "radius_std_m",
     "x0_error_m", "top_depth_error_m", "centre_depth_error_m", "radius_error_m",
-    "rms_ns", "n_picks", "n_edge_picks", "status", "fitted_eps_r", "eps_r_error",
+    "rms_ns", "n_picks", "n_edge_picks", "status", "reason", "fitted_eps_r", "eps_r_error",
     "box", "score",
 )
 
@@ -511,6 +528,10 @@ def run_detect(args):
     if not Path(args.onnx).is_file():
         print(f"detect: {_rel(args.onnx)} not found; skipped")
         return 0
+    if not Path(args.inputs).is_file():
+        print(f"detect: {_rel(args.inputs)} not found (no images written); skipped")
+        return 0
+    Path(args.boxes).parent.mkdir(parents=True, exist_ok=True)
     with np.load(args.inputs, allow_pickle=False) as archive:
         keys = [str(k) for k in archive["keys"]]
         images = {k: archive[f"image_{i}"] for i, k in enumerate(keys)}
@@ -543,6 +564,9 @@ def make_row(case, target, level, result, air_gap_removed=False, box=None, score
         "true_centre_depth_m": target["centre_depth_m"],
         "true_radius_m": target["radius_m"],
         "status": result.get("status", "missed"),
+        # 09a's reason, or why the detector level has no fit at all.
+        "reason": result.get("reason")
+        or ("no detector box on the target" if result.get("status", "missed") == "missed" else ""),
         "box": "" if box is None else " ".join(f"{v:.2f}" for v in box),
         "score": "" if score is None else score,
     }
@@ -1166,7 +1190,35 @@ GAIN_FIELDS = (
 # ---------------------------------------------------------------- main
 
 
+def resolve_outputs(args):
+    """Fill in scene count, output paths and figures for a committed or --full run.
+
+    Returns False when ``--full`` finds no full scenes: there is nothing to do.
+    """
+
+    if args.full:
+        if args.max_scenes is None:
+            args.max_scenes = FULL_MAX_SCENES
+        defaults = (FULL_CSV, GAIN_FULL_CSV, MIGRATION_FULL_CSV, FULL_INPUTS, FULL_BOXES)
+        args.no_figures = True
+    else:
+        if args.max_scenes not in (None, 0):
+            raise SystemExit("--max-scenes needs --full: full-data results go only to the *_full.csv files")
+        args.max_scenes = 0
+        defaults = (DEFAULT_CSV, GAIN_CSV, MIGRATION_CSV, DEFAULT_INPUTS, DEFAULT_BOXES)
+    args.out_csv = args.out_csv or defaults[0]
+    args.gain_csv, args.migration_csv = defaults[1], defaults[2]
+    args.inputs = args.inputs or defaults[3]
+    args.boxes = args.boxes or defaults[4]
+    if args.full and not _seed_dirs(args.scenes_dir, args.max_scenes):
+        print(f"--full: no full scenes in {_rel(args.scenes_dir)}; nothing to do")
+        return False
+    return True
+
+
 def run_images(args):
+    if not resolve_outputs(args):
+        return 0
     mods = _modules()
     cases = load_cases(mods, args.scenes_dir, args.max_scenes)
     extra = gain_images(mods, cases)[0] if args.gain_compare else None
@@ -1188,6 +1240,9 @@ def run_validation(args):
     unknown = sorted(set(levels) - set(LEVELS))
     if unknown:
         raise SystemExit(f"unknown level(s): {', '.join(unknown)}")
+    if not resolve_outputs(args):
+        return 0
+    print("full run: writing only the *_full.csv files" if args.full else "committed data only")
     mods = _modules()
     cases = load_cases(mods, args.scenes_dir, args.max_scenes)
     print(f"{len(cases)} records, {sum(len(c['targets']) for c in cases)} visible targets")
@@ -1207,13 +1262,13 @@ def run_validation(args):
 
     if args.gain_compare:
         if detections is None:
-            print("gain comparison: no detections; skipped (results/gain_comparison.csv not written)")
+            print(f"gain comparison: no detections; skipped ({_rel(args.gain_csv)} not written)")
         else:
-            write_rows(gain_comparison(mods, cases, variants, detections), GAIN_FIELDS, GAIN_CSV)
+            write_rows(gain_comparison(mods, cases, variants, detections), GAIN_FIELDS, args.gain_csv)
 
     if args.migration:
         migration_rows, sections = migration_check(cases)
-        write_rows(migration_rows, MIGRATION_FIELDS, MIGRATION_CSV)
+        write_rows(migration_rows, MIGRATION_FIELDS, args.migration_csv)
         migration_summary(migration_rows)
         if not args.no_figures:
             case, target = _example(cases)
@@ -1231,17 +1286,24 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", nargs="?", choices=("run", "images", "detect"), default="run")
     parser.add_argument("--scenes-dir", type=Path, default=DEFAULT_SCENES)
-    parser.add_argument("--max-scenes", type=int, default=50)
+    parser.add_argument(
+        "--full", action="store_true",
+        help="add the full scenes; writes only the *_full.csv files, no figures",
+    )
+    parser.add_argument(
+        "--max-scenes", type=int, default=None,
+        help=f"full scenes to read with --full (default {FULL_MAX_SCENES})",
+    )
     parser.add_argument(
         "--levels", default=",".join(LEVELS), help="comma list of curve, gt_box, yolo; or none"
     )
     parser.add_argument("--migration", action="store_true", help="Stolt focus check at 0.8, 1.0, 1.2 v")
     parser.add_argument("--gain-compare", action="store_true", help="yolo level with AGC vs SEC gain")
-    parser.add_argument("--out-csv", type=Path, default=DEFAULT_CSV)
+    parser.add_argument("--out-csv", type=Path, default=None)
     parser.add_argument("--no-figures", action="store_true")
     parser.add_argument("--onnx", type=Path, default=DEFAULT_ONNX)
-    parser.add_argument("--inputs", type=Path, default=DEFAULT_INPUTS, help="images for the detector")
-    parser.add_argument("--boxes", type=Path, default=DEFAULT_BOXES, help="detector boxes (from `detect`)")
+    parser.add_argument("--inputs", type=Path, default=None, help="images for the detector")
+    parser.add_argument("--boxes", type=Path, default=None, help="detector boxes (from `detect`)")
     return parser
 
 
@@ -1250,7 +1312,7 @@ def main(argv=None):
     if args.command == "images":
         return run_images(args)
     if args.command == "detect":
-        return run_detect(args)
+        return run_detect(args) if resolve_outputs(args) else 0
     return run_validation(args)
 
 

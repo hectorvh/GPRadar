@@ -9,7 +9,8 @@
 [![Last commit](https://img.shields.io/github/last-commit/hectorvh/GPRadar)](https://github.com/hectorvh/GPRadar/commits/main)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24339787.svg)](https://doi.org/10.5281/zenodo.24339787)
 
-Version 2.0.0 — see [CHANGELOG.md](CHANGELOG.md).
+Version 2.0.0
+see [CHANGELOG.md](CHANGELOG.md).
 
 Simulated and processed ground-penetrating radar (GPR) profiles. gprMax builds the synthetic B-scans. GPRPy is available for field profiles. Short notes on travel time and hyperbolas are in [gpr_basics.md](gpr_basics.md). Signal processing is in [gpr_signal_processing.md](gpr_signal_processing.md). Detection with YOLO is in [gpr_yolo.md](gpr_yolo.md). Detections can now be turned into buried circles (position, top depth, radius) and placed as points and pipes on a plan map (`src/09a_hyperbola_fit.py`, `src/10a_plan_view.py`).
 
@@ -24,7 +25,7 @@ Each step is one `make` target. Every target runs its script in the right conda 
 Without downloading anything, a reviewer can run the tests and a demo on the small committed sample in `data/sample/` (3 MB):
 
 ```bash
-make test    # 95 tests; a fresh clone gives 93 passed, 2 skipped (GPRPy reference, Ultralytics parity); with the full local data 94 passed, 1 skipped
+make test    # 98 tests; a fresh clone gives 96 passed, 2 skipped (GPRPy reference, Ultralytics parity); with the full local data 97 passed, 1 skipped
 make demo    # figures/demo/*.png in about 15 s
 ```
 
@@ -47,8 +48,8 @@ make demo    # figures/demo/*.png in about 15 s
 | Ship candidate | `compare` | gprdet | `runs/detect/`, results | printed table | seconds |
 | ONNX export | `export-onnx` | gprdet | shipped `best.pt` | `best.onnx`, parity table | under a minute |
 | Web demo samples | `demo-samples` | gprMax-v4, then gprdet | raw images, scenes, `best.onnx` | `exports/demo_samples/` | seconds |
-| Circle-fit validation | `fit-validate` | gprMax-v4 (with onnxruntime) or gprdet for the yolo level and the gain comparison | scenes (or the sample scene), pipe study, `best.onnx` from Hugging Face (hectorvh/gpradar-hyperbola-yolo) at `runs/detect/A_f100_seed2/weights/best.onnx`, sha256 `965ab4f73869c234a75a9ce1a0437ac243b0b2520aa77e5f6b364a354112b42d` | `results/circle_fit_validation.csv`, `results/gain_comparison.csv`, `figures/circle_fit_errors.*`, `figures/circle_fit_example.png` | not timed |
-| Migration check | `migration` | gprMax-v4 | as `fit-validate` | `results/migration_validation.csv`, `figures/migration_check.png` | not timed |
+| Circle-fit validation | `fit-validate` | gprMax-v4 (with onnxruntime) or gprdet for the yolo level and the gain comparison | scenes (or the sample scene), pipe study, `best.onnx` from Hugging Face (hectorvh/gpradar-hyperbola-yolo) at `runs/detect/A_f100_seed2/weights/best.onnx`, sha256 `965ab4f73869c234a75a9ce1a0437ac243b0b2520aa77e5f6b364a354112b42d` | `results/circle_fit_validation.csv`, `results/gain_comparison.csv`, `figures/circle_fit_errors.*`, `figures/circle_fit_example.png` from the committed data; `results/*_full.csv` when the full scenes are present | not timed |
+| Migration check | `migration` | gprMax-v4 | as `fit-validate` | `results/migration_validation.csv`, `figures/migration_check.png`; `results/migration_validation_full.csv` with the full scenes | not timed |
 | Plan view | `plan-view` (`USGS=1` adds the USGS lines) | gprMax-v4 | synthetic lines; `data/raw/usgs_forsythe/` with `USGS=1` | `results/plan_view_points.csv`, `results/plan_view_features.geojson`, `figures/plan_view.png` | not timed |
 | Sample data | `sample-data` | gprMax-v4 | the full data | `data/sample/` | 6 s |
 

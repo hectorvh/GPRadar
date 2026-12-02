@@ -194,11 +194,69 @@ def test_sample_scene_position_and_top_depth():
 
         # x0_m is measured from the first trace; the scene starts at midpoint_x0.
         x0_scene = result["x0_m"] + float(scene["midpoint_x0"])
-        assert result["status"] != "too_few_picks"
+        assert result["status"] == "ok"
+        assert result["reason"] is None
         assert abs(x0_scene - truth["x"]) < 0.02
         assert abs(result["top_depth_m"] - truth["top_depth_m"]) < 0.03
         # The radius is not checked: on layered soil it carries the model error.
         assert abs(result["fitted_eps_r"] - eps_r) / eps_r < 0.05
+        if truth["name"] == "target_0":
+            # The numbers 09a prints for this target: the plausibility checks
+            # must not move them.
+            assert x0_scene - truth["x"] == pytest.approx(0.0002, abs=1e-4)
+            assert result["top_depth_m"] - truth["top_depth_m"] == pytest.approx(0.0015, abs=1e-4)
+
+
+# 7a. Plausibility checks after the final fit.
+
+
+def test_a_weak_box_with_a_huge_radius_is_not_ok():
+    # A 5 m circle seen through a 1 m wide box: the arms barely bend, so the
+    # fit is good in RMS and tight in radius, but the radius cannot be read.
+    v = 0.10
+    record_ns = _hyperbola_ns(2.5, 5.8, 5.0, v)
+    data = _bscan([(0.5, record_ns)])
+    apex = record_ns.min()
+    box = (40.0, (apex - 1.25) / DT_NS, 60.0, (record_ns[40:60].max() + 1.25) / DT_NS)
+
+    result = fit.circles_from_detections(
+        data, DT_NS, SPACING_M, [box], fit.eps_from_velocity(v), frequency_mhz=FREQUENCY_MHZ,
+        time_reference_ns=T_TX_NS,
+    )[0]
+
+    assert result["radius_m"] > 0.5  # half the 1 m box
+    assert result["status"] == "radius_unresolved"
+    assert result["reason"] == "radius larger than the box"
+
+
+def test_a_top_on_the_surface_bound_is_a_poor_fit():
+    # A box over the direct wave: the flat arrival at the moment of
+    # transmission pins the top to the depth bound.
+    v = 0.10
+    data = _bscan([])
+    box = (20.0, (T_TX_NS - 1.25) / DT_NS, 80.0, (T_TX_NS + 1.25) / DT_NS)
+
+    result = fit.circles_from_detections(
+        data, DT_NS, SPACING_M, [box], fit.eps_from_velocity(v), frequency_mhz=FREQUENCY_MHZ,
+        time_reference_ns=T_TX_NS,
+    )[0]
+
+    assert result["top_depth_m"] <= v * DT_NS / 2.0
+    assert result["status"] == "poor_fit"
+    assert result["reason"] == "top on the surface bound"
+
+
+def test_reasons_of_the_existing_rules():
+    x = np.array([1.9, 2.0, 2.1])
+    assert fit.fit_circle(x, fit.model_twt_ns(x, 2.0, 0.8, 0.1, 0.10), 0.10)["reason"] == (
+        "fewer than 5 picks"
+    )
+    x = _line()
+    good = fit.fit_circle(x, _noisy(fit.model_twt_ns(x, 2.0, 0.8, 0.1, 0.10)), 0.10, frequency_mhz=400.0)
+    assert good["status"] == "ok" and good["reason"] is None
+    bad = fit.fit_circle(x, _noisy(fit.model_twt_ns(x, 2.0, 0.8, 0.1, 0.10), sigma_ns=3.0), 0.10,
+                         frequency_mhz=400.0)
+    assert bad["status"] == "poor_fit" and bad["reason"] == "rms above a quarter period"
 
 
 # 7b. Time-reference sign.
