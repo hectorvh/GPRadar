@@ -24,7 +24,7 @@ Each step is one `make` target. Every target runs its script in the right conda 
 Without downloading anything, a reviewer can run the tests and a demo on the small committed sample in `data/sample/` (3 MB):
 
 ```bash
-make test    # 95 tests; with the full data 94 pass and 1 is skipped (no Ultralytics in gprMax-v4); with only data/sample/, 92 pass and 3 are skipped
+make test    # 95 tests; a fresh clone gives 93 passed, 2 skipped (GPRPy reference, Ultralytics parity); with the full local data 94 passed, 1 skipped
 make demo    # figures/demo/*.png in about 15 s
 ```
 

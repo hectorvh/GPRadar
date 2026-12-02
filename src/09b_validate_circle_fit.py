@@ -618,6 +618,8 @@ def _label(row):
 LABEL_ORDER = ("curve", "curve, no air gap", "gt_box", "yolo")
 # A fit whose top misses by more than this is counted as a gross miss.
 GROSS_TOP_ERROR_M = 0.05
+# x0 and top depth count as reliable at a level when both medians are within this.
+RELIABLE_MEDIAN_M = 0.05
 
 
 def _gross(rows):
@@ -700,34 +702,57 @@ def summary(rows):
 def reliability_sentences(rows):
     """Two sentences for the docs, built from the numbers in ``rows``.
 
-    The wording follows the numbers: the radius claim names its median errors
-    after picking on each soil type, and from exact travel times.
+    The wording follows the numbers: x0 and top depth are called reliable only
+    at the levels whose median absolute errors are within ``RELIABLE_MEDIAN_M``,
+    and the other levels are named with their medians. The radius claim names
+    its median errors after picking on each soil type, and from exact travel
+    times.
     """
 
     present = [l for l in LABEL_ORDER if any(_label(r) == l for r in rows)]
-    worst_x0 = max(_median_abs(_fitted([r for r in rows if _label(r) == l]), "x0_error_m") for l in present)
-    worst_top = max(
-        _median_abs(_fitted([r for r in rows if _label(r) == l]), "top_depth_error_m") for l in present
-    )
+    medians = {}
+    for label in present:
+        done = _fitted([r for r in rows if _label(r) == label])
+        medians[label] = (_median_abs(done, "x0_error_m"), _median_abs(done, "top_depth_error_m"))
+    # A level passes only if both medians are finite and within the limit.
+    passing = [l for l in present if all(np.isfinite(m) and m <= RELIABLE_MEDIAN_M for m in medians[l])]
+    failing = [l for l in present if l not in passing]
     picked = [r for r in _fitted(rows) if r["level"] in ("gt_box", "yolo")]
     curve = [r for r in _fitted(rows) if _label(r) == "curve"]
 
     def med(group, soil):
         return _median([r for r in group if r["soil_type"] == soil], "radius_error_m") * 1000.0
 
+    def mm(value):
+        return f"{value * 1000:.1f} mm" if np.isfinite(value) else "no fit"
+
     flagged = sum(r["status"] == "radius_unresolved" for r in picked) / max(len(picked), 1)
     misses = len(_gross(picked))
-    first = (
-        f"Horizontal position x0 and top depth are reliable at every validation level: the median "
-        f"absolute error is at most {worst_x0 * 1000:.1f} mm for x0 and {worst_top * 1000:.1f} mm for "
-        f"the top, given the effective eps_r above the target"
-        + (
-            f" ({misses} of {len(picked)} picked fits missed the top by more than "
-            f"{GROSS_TOP_ERROR_M * 100:.0f} cm)."
-            if misses
-            else "."
+    limit = f"{RELIABLE_MEDIAN_M * 100:.0f} cm"
+    if passing:
+        worst_x0 = max(medians[l][0] for l in passing)
+        worst_top = max(medians[l][1] for l in passing)
+        where = (
+            "every validation level"
+            if not failing
+            else f"the {', '.join(passing)} level{'' if len(passing) == 1 else 's'}"
         )
-    )
+        first = (
+            f"Horizontal position x0 and top depth are reliable at {where} (median absolute error "
+            f"within {limit}): at most {worst_x0 * 1000:.1f} mm for x0 and {worst_top * 1000:.1f} mm "
+            f"for the top, given the effective eps_r above the target."
+        )
+    else:
+        first = "Horizontal position x0 and top depth are not reliable at any validation level."
+    if failing:
+        first += " Not reliable at " + "; ".join(
+            f"the {l} level (median x0 {mm(medians[l][0])}, top {mm(medians[l][1])})" for l in failing
+        ) + "."
+    if misses:
+        first += (
+            f" {misses} of {len(picked)} picked fits missed the top by more than "
+            f"{GROSS_TOP_ERROR_M * 100:.0f} cm."
+        )
     second = (
         f"The radius is not reliable once the record is processed and picked (median error "
         f"{med(picked, 'homogeneous'):+.0f} mm on homogeneous soil and {med(picked, 'layered'):+.0f} mm "
