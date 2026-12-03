@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Documentation figures moved to SEC. The detector, its weights, the training crops and the default processing chain (`run_chain`, AGC) are unchanged.
+
+### Added
+
+- `src/03c_plot_gain_comparison.py` and `figures/gain_agc_vs_sec.png`: AGC against SEC on the 1.5 GHz pipe and the committed 400 MHz field scene, with RMS over traces against time. Test in `test/03c_test_gain_comparison.py`.
+- `--gain {agc,sec}`, `--velocity-m-ns` and `--attenuation-db-m` in `src/03a_plot_preprocessing.py` (default stays AGC). For the simulated pipe the SEC velocity defaults to c/√εr of the case.
+- `--figure-gain {sec,agc}` in `src/05a_render_synthetic.py`, for the background of `figures/synthetic_boxes_check.png` only; `process_scene_array(gain="sec", velocity_m_ns=...)` and `scene_sec_velocity_m_ns`. The default `process_scene_array` call is still the AGC training chain, bit for bit (test added).
+- `make gain-figure` and `make synth-figures`.
+
+### Changed
+
+- `figures/preprocessing_steps_sim.png` (Figure 2 in `index.html`): last panel SEC (2 dB/m, 0.122 m/ns) instead of AGC. `make figures-sim` now passes `--gain sec`.
+- `figures/synthetic_boxes_check.png` (Figure 3): same boxes, drawn on SEC records.
+
+### Documentation
+
+- `index.html`: captions of Figures 2 and 3, a sentence on the two gains in Methods, and Figure 8 with its paragraph in the lesson learned. `README.md`, `gpr_signal_processing.md` and `MODEL_CARD.md` point to the new figure.
+
 ## [2.0.1] - YYYY-MM-DD
 
 Documentation only. Code, figures and results are unchanged.
