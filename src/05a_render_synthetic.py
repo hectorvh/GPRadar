@@ -5,6 +5,13 @@ Boxes follow the hand-labelling rule on the kink-fixed predicted hyperbola,
 including rocks that pass a reflection-coefficient gate, and a capped
 downward ringing extension under each apex. Real train labels supply the
 box-size distribution. Test-split Mendeley ids are never opened.
+
+The training crops always use AGC (the detector was trained on them, and that
+stays fixed). ``--figure-gain`` only changes the background of the box-check
+figure (``figures/synthetic_boxes_check.png``, Figure 3 in index.html): ``sec``
+(default) draws the same boxes on a SEC-gained record, ``agc`` on the AGC record
+the crops come from. The boxes do not depend on the gain: they are fitted on
+the envelope of the reference-subtracted traces.
 """
 
 from __future__ import annotations
@@ -47,6 +54,9 @@ PERIOD_NS = 1e9 * PERIOD_S
 IMAGE_SIZE = 224
 ENVELOPE_FRAC = 0.20
 ROCK_R_MIN = 0.03
+# SEC for the box-check figure: velocity of the top soil band (as 09b), and the
+# attenuation the API and UI use by default.
+FIGURE_SEC_ATTENUATION_DB_M = 2.0
 RINGING_MAX_PERIODS = 3.0
 CROPS_PER_SCENE = 6
 NEGATIVE_FRAC = 0.20
@@ -172,8 +182,27 @@ def processing_windows(frequency_hz=FREQUENCY_HZ):
     }
 
 
-def process_scene_array(data, dt, frequency_hz=FREQUENCY_HZ):
-    """Time zero, dewow, mean-trace removal, band-pass, AGC. No reference sub."""
+def scene_sec_velocity_m_ns(scene):
+    """Velocity of the top soil band in m/ns, the SEC velocity used in 09b."""
+
+    band = max(scene["column"], key=lambda item: item["y1"])
+    return float(band["velocity_m_s"]) * 1e-9
+
+
+def process_scene_array(
+    data,
+    dt,
+    frequency_hz=FREQUENCY_HZ,
+    gain="agc",
+    velocity_m_ns=None,
+    attenuation_db_m=FIGURE_SEC_ATTENUATION_DB_M,
+):
+    """Time zero, dewow, mean-trace removal, band-pass, gain. No reference sub.
+
+    ``gain="agc"`` (default) is the training-crop chain. ``gain="sec"`` swaps
+    the last step for gain_sec (t_ref one centre period) and is used only for
+    figures.
+    """
 
     windows = processing_windows(frequency_hz)
     shifted, picks = processing.time_zero(data, dt)
@@ -182,7 +211,16 @@ def process_scene_array(data, dt, frequency_hz=FREQUENCY_HZ):
     nyquist = 0.5 / float(dt)
     low, high = processing.default_band(frequency_hz, nyquist)
     filtered = processing.bandpass(cleaned, dt, low, high)
-    gained = processing.gain_agc(filtered, dt, windows["agc_ns"])
+    if gain == "agc":
+        gained = processing.gain_agc(filtered, dt, windows["agc_ns"])
+    elif gain == "sec":
+        if velocity_m_ns is None:
+            raise ValueError("gain='sec' needs velocity_m_ns")
+        gained = processing.gain_sec(
+            filtered, dt, velocity_m_ns, attenuation_db_m, frequency_hz=frequency_hz
+        )
+    else:
+        raise ValueError("gain must be 'agc' or 'sec'")
     windows = dict(windows)
     windows["band_low_hz"] = float(low)
     windows["band_high_hz"] = float(high)
@@ -1572,9 +1610,16 @@ def plot_boxes_check(
     scenes_root=DEFAULT_SCENES,
     figure_path=DEFAULT_BOX_CHECK,
     n_scenes=200,
+    display_gain="sec",
 ):
-    """Processed panels for every scene that has a flagged apex target."""
+    """Processed panels for every scene that has a flagged apex target.
 
+    ``display_gain`` sets only the background image ("sec" or "agc"); the boxes
+    are the same either way.
+    """
+
+    if display_gain not in ("agc", "sec"):
+        raise ValueError("display_gain must be 'agc' or 'sec'")
     flagged = flagged_apex_rows(scenes_root, n_scenes)
     seeds = sorted({row["seed"] for row in flagged})
     if len(seeds) < 20:
@@ -1598,6 +1643,11 @@ def plot_boxes_check(
             scene_dir
         )
         write_boxes_physical(scene_dir, payload)
+        if display_gain == "sec":
+            processed, _picks, _windows = process_scene_array(
+                scan.data, scan.dt, scene["frequency_hz"], gain="sec",
+                velocity_m_ns=scene_sec_velocity_m_ns(scene),
+            )
         time_ns = np.arange(processed.shape[0]) * scan.dt * 1e9
         limit = np.percentile(np.abs(processed), 99) or 1.0
         # Midpoint extent: matches box x and removes the false left white strip.
@@ -1654,8 +1704,12 @@ def plot_boxes_check(
         ax.tick_params(labelsize=7)
     for index in range(len(seeds), rows * cols):
         axes[index // cols, index % cols].axis("off")
+    gain_note = (
+        f"SEC {FIGURE_SEC_ATTENUATION_DB_M:g} dB/m, top-band velocity"
+        if display_gain == "sec" else "AGC, as the training crops"
+    )
     fig.suptitle(
-        "Synthetic boxes (red=flagged apex, green=target, blue=rock)",
+        f"Synthetic boxes (red=flagged apex, green=target, blue=rock); display gain: {gain_note}",
         fontsize=12,
     )
     fig.tight_layout()
@@ -1934,6 +1988,10 @@ def main(argv=None):
     parser.add_argument("--seed0", type=int, default=0)
     parser.add_argument("--skip-render", action="store_true")
     parser.add_argument("--skip-figures", action="store_true")
+    parser.add_argument(
+        "--figure-gain", choices=("sec", "agc"), default="sec",
+        help="gain of the box-check figure background only; crops always use AGC",
+    )
     args = parser.parse_args(argv)
 
     coverage = None
@@ -1950,7 +2008,9 @@ def main(argv=None):
         )
         print(f"failed crops: {len(result['failed_crops'])}")
     if not args.skip_figures:
-        coverage, flagged, seeds = plot_boxes_check(args.scenes, DEFAULT_BOX_CHECK, args.n_scenes)
+        coverage, flagged, seeds = plot_boxes_check(
+            args.scenes, DEFAULT_BOX_CHECK, args.n_scenes, display_gain=args.figure_gain
+        )
         print(f"box-check scenes: {seeds}")
         for row in coverage:
             print(

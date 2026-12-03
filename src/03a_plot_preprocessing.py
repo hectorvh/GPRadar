@@ -6,6 +6,14 @@ read with ``02d_mala_reader``. Both run the same 02b functions with the same
 window rule: dewow and AGC windows of three periods of the antenna centre
 frequency, and a band-pass from half to twice that frequency.
 
+The last panel is the gain. ``--gain agc`` (default) divides by a running RMS
+over the same window. ``--gain sec`` applies 02b ``gain_sec`` with one curve for
+every trace: the velocity comes from the soil permittivity of the simulated
+case (``--velocity-m-ns`` overrides it and is required for the field profile),
+the attenuation is ``--attenuation-db-m`` (2 dB/m, the GPRadar-API default),
+and t_ref is one centre period. The figure in index.html (Figure 2) uses SEC.
+
+    MPLBACKEND=Agg python src/03a_plot_preprocessing.py --profile sim --gain sec
     MPLBACKEND=Agg python src/03a_plot_preprocessing.py --profile dinnerpoint
 """
 
@@ -30,6 +38,7 @@ bandpass = processing.bandpass
 default_band = processing.default_band
 dewow = processing.dewow
 gain_agc = processing.gain_agc
+gain_sec = processing.gain_sec
 remove_background = processing.remove_background
 time_zero = processing.time_zero
 
@@ -42,6 +51,9 @@ FIGURE_WIDTH_IN = 12
 # rather than a single half-cycle. At 1.5 GHz that is 2 ns; at 80 MHz, 37.5 ns.
 THRESHOLD = 0.05
 WINDOW_PERIODS = 3
+# SEC defaults: the attenuation the API and UI use when the soil is unknown.
+SEC_ATTENUATION_DB_M = 2.0
+C_M_NS = 0.299792458
 # On the field line the direct wave fills the top ~4% of samples, so a 99th
 # percentile over the whole panel sits on it and hides the reflections. The
 # colour limit there is taken from samples later than this time instead.
@@ -117,6 +129,22 @@ def _center_hz(scan):
     raise ValueError(f"no centre frequency recorded for {SCAN.parent.name}")
 
 
+def _case_row():
+    """The pipe-study row for SCAN (eps_r, sigma, frequency)."""
+
+    with (SCAN.parent.parent / "cases.csv").open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row["tag"] == SCAN.parent.name:
+                return row
+    raise ValueError(f"{SCAN.parent.name} is not in cases.csv")
+
+
+def sim_velocity_m_ns():
+    """Wave speed in the simulated soil, c / sqrt(eps_r), in m/ns."""
+
+    return C_M_NS / float(np.sqrt(float(_case_row()["eps_r"])))
+
+
 def _load(name):
     """Load the scan for a profile name."""
 
@@ -132,8 +160,13 @@ def _windows_ns(center_hz):
     return window, window
 
 
-def _process(scan, center_hz, detailed_titles):
-    """Run the 02b chain; return the panels, the spectra inputs and the windows."""
+def _process(scan, center_hz, detailed_titles, gain="agc", velocity_m_ns=None,
+             attenuation_db_m=SEC_ATTENUATION_DB_M):
+    """Run the 02b chain; return the panels, the spectra inputs and the windows.
+
+    ``gain`` is "agc" (running RMS over the AGC window) or "sec" (gain_sec with
+    ``velocity_m_ns``, ``attenuation_db_m`` and t_ref of one centre period).
+    """
 
     dewow_ns, agc_ns = _windows_ns(center_hz)
     raw = scan.data
@@ -142,7 +175,18 @@ def _process(scan, center_hz, detailed_titles):
     cleaned = remove_background(dewowed)
     low_hz, high_hz = default_band(center_hz, nyquist_hz=0.5 / scan.dt)
     filtered = bandpass(cleaned, scan.dt, low_hz, high_hz)
-    gained = gain_agc(filtered, scan.dt, agc_ns)
+    if gain == "agc":
+        gained = gain_agc(filtered, scan.dt, agc_ns)
+        gain_title = f"AGC ({agc_ns:g} ns)" if detailed_titles else "AGC"
+    elif gain == "sec":
+        if velocity_m_ns is None:
+            raise ValueError("gain='sec' needs velocity_m_ns")
+        gained = gain_sec(
+            filtered, scan.dt, velocity_m_ns, attenuation_db_m, frequency_hz=center_hz
+        )
+        gain_title = f"SEC ({attenuation_db_m:g} dB/m, v = {velocity_m_ns:.3f} m/ns)"
+    else:
+        raise ValueError("gain must be 'agc' or 'sec'")
     if detailed_titles:
         titles = (
             "Raw",
@@ -150,10 +194,10 @@ def _process(scan, center_hz, detailed_titles):
             f"Dewow ({dewow_ns:g} ns)",
             "Background removal (mean trace)",
             f"Band-pass ({low_hz / 1e6:g}-{high_hz / 1e6:g} MHz)",
-            f"AGC ({agc_ns:g} ns)",
+            gain_title,
         )
     else:
-        titles = ("Raw", "Time zero", "Dewow", "Background removal", "Band-pass", "AGC")
+        titles = ("Raw", "Time zero", "Dewow", "Background removal", "Band-pass", gain_title)
     panels = tuple(zip((raw, zeroed, dewowed, cleaned, filtered, gained), titles))
     return panels, cleaned, filtered, (low_hz, high_hz), (dewow_ns, agc_ns)
 
@@ -211,14 +255,26 @@ def _save_spectrum(profile, before, after, dt, low_hz, high_hz, real):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", choices=sorted(PROFILES), default="sim")
+    parser.add_argument("--gain", choices=("agc", "sec"), default="agc")
+    parser.add_argument(
+        "--velocity-m-ns", type=float, default=None,
+        help="SEC velocity; defaults to c/sqrt(eps_r) of the simulated case",
+    )
+    parser.add_argument("--attenuation-db-m", type=float, default=SEC_ATTENUATION_DB_M)
     args = parser.parse_args(argv)
     profile = PROFILES[args.profile]
     real = args.profile != "sim"
 
     scan = _load(args.profile)
     center_hz = _center_hz(scan)
+    velocity = args.velocity_m_ns
+    if args.gain == "sec" and velocity is None:
+        if real:
+            parser.error("--gain sec on the field profile needs --velocity-m-ns")
+        velocity = sim_velocity_m_ns()
     panels, cleaned, filtered, (low_hz, high_hz), (dewow_ns, agc_ns) = _process(
-        scan, center_hz, detailed_titles=real
+        scan, center_hz, detailed_titles=real, gain=args.gain,
+        velocity_m_ns=velocity, attenuation_db_m=args.attenuation_db_m,
     )
     n_samples, n_traces = scan.data.shape
     print(
@@ -228,7 +284,10 @@ def main(argv=None):
     )
     print(
         f"windows: time zero at {THRESHOLD:.0%} of peak, dewow {dewow_ns:g} ns, "
-        f"band-pass {low_hz / 1e6:g}-{high_hz / 1e6:g} MHz, AGC {agc_ns:g} ns"
+        f"band-pass {low_hz / 1e6:g}-{high_hz / 1e6:g} MHz, "
+        + (f"AGC {agc_ns:g} ns" if args.gain == "agc" else
+           f"SEC {args.attenuation_db_m:g} dB/m at {velocity:.4f} m/ns, "
+           f"t_ref {1e9 / center_hz:.4g} ns")
     )
 
     time_ns = np.arange(n_samples) * scan.dt * 1e9

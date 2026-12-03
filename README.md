@@ -86,7 +86,9 @@ Notes:
 | `src/02b_preprocessing.py` | Time zero, dewow, background removal, band-pass and gain. |
 | `test/02b_test_preprocessing.py` | Checks those processing steps. |
 | `src/02c_gprpy_reference.py` | Runs GPRPy dewow and AGC and saves the reference arrays. |
-| `src/03a_plot_preprocessing.py` | Figures of the processing steps and of the amplitude spectrum, for the simulated pipe or (`--profile dinnerpoint`) the field line. |
+| `src/03a_plot_preprocessing.py` | Figures of the processing steps and of the amplitude spectrum, for the simulated pipe or (`--profile dinnerpoint`) the field line. `--gain agc` (default) or `--gain sec` for the last panel. |
+| `src/03c_plot_gain_comparison.py` | AGC against SEC on the simulated pipe and on the committed 400 MHz field scene (`figures/gain_agc_vs_sec.png`, the lesson learned in `index.html`). |
+| `test/03c_test_gain_comparison.py` | Checks that the gain figure runs on the committed data and that AGC lifts the late record more than SEC. |
 | `notebooks/03a_scipy_gpr_simulated.ipynb` | Loads one pipe B-scan and shows each processing step. |
 | `src/03b_compare_gprpy.py` | Compares dewow and AGC with that GPRPy reference. |
 | `test/03b_test_gprpy_comparison.py` | Checks the interior correlation with GPRPy. |
@@ -241,6 +243,8 @@ python src/05a_render_synthetic.py
 
 Outputs: `data/synth/field_400mhz/{images,labels}/{train,val}/`, `dataset.yaml`, `manifest.csv`, `data/synth/real_train_box_stats.json`, `figures/synthetic_boxes_check.png`, `figures/synthetic_rocks_check.png`, and `figures/synthetic_vs_real.png`.
 
+The crops always use AGC; that is what the detector was trained on, and it is not changed. `--figure-gain` only sets the background of `figures/synthetic_boxes_check.png` (Figure 3 in `index.html`): `sec` (default) draws the boxes on a SEC record (2 dB/m, velocity of the top soil band, as in `09b --gain-compare`), `agc` on the AGC record the crops come from. The boxes are the same either way, because they are fitted on the reference-subtracted envelope. To redraw only that figure from the scenes, without writing crops: `make synth-figures`, or `python src/05a_render_synthetic.py --skip-render --figure-gain sec`.
+
 ## Reading a gprMax file
 
 `load_gprmax` accepts a `.h5` or `.out` file, a directory of per-trace files, or a list of those paths. The result is one object: a time-by-trace array, `dt` in seconds, trace spacing in metres, centre frequency in hertz, and the source description.
@@ -275,13 +279,16 @@ The steps in `src/02b_preprocessing.py` run in this order:
 2. **Dewow**: subtract a running mean and remove the low-frequency bias from antenna coupling.
 3. **Background removal**: subtract the mean trace and remove the horizontal direct wave.
 4. **Band-pass**: keep about half to twice the antenna frequency, without shifting the pulse.
-5. **Gain**: divide by a running RMS so a weaker late reflection remains visible.
+5. **Gain**: divide by a running RMS (AGC) so a weaker late reflection remains visible, or apply one spreading-and-attenuation curve to every trace (SEC), which keeps relative amplitudes.
 
 ```bash
 conda activate gprMax-v4
 python -m pytest test/02b_test_preprocessing.py
-MPLBACKEND=Agg python src/03a_plot_preprocessing.py
+MPLBACKEND=Agg python src/03a_plot_preprocessing.py --gain sec   # figures/preprocessing_steps_sim.png, Figure 2 in index.html
+MPLBACKEND=Agg python src/03c_plot_gain_comparison.py            # figures/gain_agc_vs_sec.png
 ```
+
+`figures/preprocessing_steps_sim.png` uses SEC since the gain was changed in the web app: 2 dB/m, velocity c/√εr = 0.122 m/ns for εr = 6, reference time one centre period (0.67 ns). Without `--gain sec` the last panel is AGC over 2 ns, as before. `figures/gain_agc_vs_sec.png` puts the two gains side by side on this pipe and on `data/sample/sim/field_400mhz_seed182.npz`, with the RMS over traces against time. AGC lifts the late part of the record (late/early RMS 0.59 on the pipe, 1.05 on the field scene) much more than SEC (0.06 and 0.89). The detector was trained on AGC images and was not retrained.
 
 `notebooks/03a_scipy_gpr_simulated.ipynb` loads the 1.5 GHz pipe scan and shows each step with its image. From the repository root:
 
@@ -485,7 +492,7 @@ C minus A in mAP@0.5 (paired bootstrap over test images, 2000 resamples): 25%: -
 
 **Note:** seed 0 alone suggested a gain on the validation set (+0.11 mAP@0.5 at 25%); it did not hold on the test set or across seeds.
 
-**Limitations:** one model size (YOLO11n) at 224 px; 83 test images; all fine-tunes ran the full 150 epochs; 2D simulation at 400 MHz while the real frequency (200 or 400 MHz) is unknown; synthetic scenes more crowded than real images (median 3 boxes per crop vs 1 to 2); synthetic voids are single cylinders; the detector was trained on AGC-style images, while SEC, now the default gain in GPRadar-API and GPRadar-UI, was compared with AGC on 2 simulated scans only (see the model card).
+**Limitations:** one model size (YOLO11n) at 224 px; 83 test images; all fine-tunes ran the full 150 epochs; 2D simulation at 400 MHz while the real frequency (200 or 400 MHz) is unknown; synthetic scenes more crowded than real images (median 3 boxes per crop vs 1 to 2); synthetic voids are single cylinders; the detector was trained on AGC-style images, while SEC, now the default gain in GPRadar-API and GPRadar-UI, was compared with AGC on 2 simulated scans only (see the model card). The documentation figures of the processing chain and the synthetic boxes now show SEC; `figures/gain_agc_vs_sec.png` shows what the detector saw in training.
 
 **Future work (exploratory, judged on validation only, since the test set has been used):** simulate void clusters, add a 200 MHz preset, train longer.
 

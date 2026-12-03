@@ -137,7 +137,7 @@
 <p>Real B-scans come from the open Mendeley dataset of subsurface utilities and voids (Mojahid et al., 2025). The working set is the 285 originals (void, utility, intact). Hyperbolas were labelled by hand (YOLO class 0); intact images have no boxes. Near-duplicates share a group_id. The locked split is train 202 / test 83; from the train split, 20&nbsp;% of groups form validation (46 images) and the rest is the train pool (156 images, 177 boxes). The test set was fixed before any training and is never used for training or model selection.</p>
 
 <h3>Preprocessing</h3>
-<p>Simulated traces go through time-zero correction, dewow, background removal (mean-trace subtraction), band-pass filtering and gain, implemented in NumPy/SciPy and checked against GPRPy on the same profiles. The real data are only available as images, so they receive only resizing and intensity normalisation; this asymmetry is itself part of the sim-to-real gap.</p>
+<p>Simulated traces go through time-zero correction, dewow, background removal (mean-trace subtraction), band-pass filtering and gain, implemented in NumPy/SciPy and checked against GPRPy on the same profiles. Two gains are available: AGC (a running RMS over three centre periods), with which the synthetic training images were made, and SEC (spreading and exponential compensation, one gain curve for every trace), the default in the web app. The figures in this section use SEC; the detector was trained, and is still used, as described in the Lesson learned below. The real data are only available as images, so they receive only resizing and intensity normalisation; this asymmetry is itself part of the sim-to-real gap.</p>
 
 <h3>Experiment and evaluation</h3>
 <p>One detector family (YOLO11n, Ultralytics 8.4.204) is trained under three regimes: <b>A</b>, real data only from the COCO checkpoint; <b>B</b>, synthetic data only (stage&nbsp;1); <b>C</b>, synthetic pre-training then fine-tuning on real data. Regimes A and C use 25 and 100&nbsp;% of the real train pool; B is the three stage-1 seeds. Image size 224, batch 16, three seeds (0, 1, 2). Metrics on the locked real test set are mAP@0.5, precision, recall and false positives per image (confidence 0.25, IoU ≥ 0.5). The shipping candidate is chosen from A_f100 versus C_f100 by locked-test mAP@0.5, then the best seed within that setup.</p>
@@ -157,13 +157,13 @@
 <figure>
   <img src="figures/preprocessing_steps_sim.png" alt="Raw to processed B-scan"
        onerror="this.outerHTML='<div class=img-missing>figures/preprocessing_steps_sim.png</div>'">
-  <figcaption>Preprocessing chain on one simulated scan: time zero, dewow, mean-trace removal, band-pass and AGC. The same steps were checked against GPRPy on Dinner Point Avenue profiles.</figcaption>
+  <figcaption>Preprocessing chain on one simulated scan: time zero, dewow, mean-trace removal, band-pass and SEC gain (2&nbsp;dB/m, velocity c/√ε<sub>r</sub> = 0.122&nbsp;m/ns, reference time one centre period). The same steps were checked against GPRPy on the Dinner Point Avenue profile (dewow and AGC); the AGC version of the last panel is in Figure 8.</figcaption>
 </figure>
 
 <figure>
   <img src="figures/synthetic_boxes_check.png" alt="Grid of labelled synthetic scans"
        onerror="this.outerHTML='<div class=img-missing>figures/synthetic_boxes_check.png</div>'">
-  <figcaption>Synthetic scenes with geometry-derived boxes. Red: flagged apex targets; green: other targets; blue: rocks that pass the reflection-coefficient gate.</figcaption>
+  <figcaption>Synthetic scenes with geometry-derived boxes, drawn on SEC-gained records (2&nbsp;dB/m, velocity of the top soil band). Red: flagged apex targets; green: other targets; blue: rocks that pass the reflection-coefficient gate. The boxes come from the geometry and the reference-subtracted envelope, so they do not depend on the gain; the training crops cut from these scenes used AGC.</figcaption>
 </figure>
 
 <figure>
@@ -228,6 +228,12 @@
 <p>Three differences between the two data streams likely limit the transfer. First, the simulations are 2D, so they lack out-of-plane energy and the 3D shape of real pipes and voids. Second, the real data are processed images from an unknown chain, while the synthetic data come from raw traces processed by our own code; contrast, gain and grey histogram therefore differ even after matching. Third, real soils contain roots, moisture gradients and rubble that the random rocks only roughly imitate, and synthetic crops are more crowded (median about three boxes) than real images (about one to two).</p>
 <p><b>Limitations.</b> One open dataset from one region; images instead of raw traces, so migration and consistent preprocessing could not be applied to real data; a single detector family (YOLO11n) at 224&nbsp;px; manual labels from one annotator; a small real test set (83 images), so differences of a few mAP points may not be significant; only 25 and 100&nbsp;% label fractions were run.</p>
 <p><b>Lesson learned: gain after training.</b> The detector was trained on AGC-style images: the synthetic B-scans were processed with AGC, and the real images, whose gain is unknown, look AGC-like. SEC gain was added afterwards (2.0.0) and became the default gain in GPRadar-API 2.2.0 and GPRadar-UI 1.3.0. That choice rests on a small comparison: the committed data hold 1 scan with 1 target, the full simulation set 2 scans with 3 targets. On the full set, SEC with 2&nbsp;dB/m kept recall at 1.0, drew 0 false boxes per scan against 1 with AGC, and gave a median top-depth error of 0.12&nbsp;m against 0.18&nbsp;m; on the committed scan the top-depth error was 2.7&nbsp;mm with SEC against 1.2&nbsp;mm with AGC. SEC with attenuation from the soil missed one of the three targets (recall 0.67). No real raw records were in the comparison. This was a mistake in order: the gain fed to a detector should be fixed before training, or the detector retrained, or at least evaluated on enough scenes, after the gain changes. These results are not evidence that SEC is better in general, and AGC remains available.</p>
+<p>Figure 8 shows how different the two inputs are. AGC divides each sample by the RMS of a short window, so every part of the record ends up at a similar level: on the pipe it turns the quiet tail after the reflection into strong bands, and on the field scene it lifts the layer reflections, the rock hyperbolas and the late ringing to the level of the target. SEC applies one smooth curve to every trace, so the target stays the strongest event and the late record stays weak; the ratio of late to early RMS is 0.59 with AGC against 0.06 with SEC on the pipe, and 1.05 against 0.89 on the field scene. The detector learned the AGC look. Figures 2 and 3 were redrawn with SEC, the gain the web app now applies, but the detector weights were not retrained, so the model still expects images like the left column.</p>
+<figure>
+  <img src="figures/gain_agc_vs_sec.png" alt="AGC against SEC on the simulated pipe and on a 400 MHz field scene"
+       onerror="this.outerHTML='<div class=img-missing>figures/gain_agc_vs_sec.png</div>'">
+  <figcaption>AGC (left, the gain of the training images) against SEC (centre, the default gain of the web app) on the 1.5&nbsp;GHz pipe of Figure 2 (top) and on the committed 400&nbsp;MHz field scene, seed 182 (bottom; dashed: ground-truth hyperbola of the target). Right: RMS over traces against time for the band-passed record and after each gain, each scaled to its own maximum.</figcaption>
+</figure>
 
 <h2>Future work</h2>
 <ul>

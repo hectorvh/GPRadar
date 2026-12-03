@@ -29,7 +29,7 @@ export MPLBACKEND := Agg
 
 .DEFAULT_GOAL := help
 .PHONY: help test figures-sim figure-real gprpy-reference gprpy-compare inventory \
-	split scenes synth real-yolo train-smoke train evaluate compare export-onnx \
+	gain-figure synth-figures split scenes synth real-yolo train-smoke train evaluate compare export-onnx \
 	demo-samples fit-validate migration plan-view sample-data demo
 
 help: ## List the targets in pipeline order
@@ -39,9 +39,12 @@ help: ## List the targets in pipeline order
 test: ## Run the test suite (gprMax-v4); uses data/sample/ when the big data is absent
 	$(SIM) -m pytest test -q
 
-figures-sim: ## Pipe-study B-scans and figure (01a, needs gprMax) and the sim processing figure (03a)
+figures-sim: ## Pipe-study B-scans and figure (01a, needs gprMax) and the sim processing figure with SEC (03a)
 	$(SIM) src/01a_pipe_bscan_study.py
-	$(SIM) src/03a_plot_preprocessing.py --profile sim
+	$(SIM) src/03a_plot_preprocessing.py --profile sim --gain sec
+
+gain-figure: ## AGC against SEC on the pipe and the committed field scene (03c); committed data only
+	$(SIM) src/03c_plot_gain_comparison.py
 
 figure-real: ## Processing figures for the Dinner Point Avenue field profile (03a)
 	$(SIM) src/03a_plot_preprocessing.py --profile dinnerpoint
@@ -69,8 +72,11 @@ scenes: ## Simulate N_SCENES field_400mhz scenes with gprMax (01c); about 10 min
 	@test "$(CONFIRM)" = "1" || { echo "Run again with CONFIRM=1 to start."; exit 1; }
 	$(SIM) src/01c_scene_generator.py --preset field_400mhz --seed 0 --n $(N_SCENES) --out data/sim/scenes --run
 
-synth: ## Render the synthetic YOLO dataset and check figures from the scenes (05a)
+synth: ## Render the synthetic YOLO dataset (AGC) and check figures from the scenes (05a)
 	$(SIM) src/05a_render_synthetic.py
+
+synth-figures: ## Only the 05a check figures from the scenes, box check on SEC; writes no crops
+	$(SIM) src/05a_render_synthetic.py --skip-render --figure-gain sec
 
 real-yolo: ## Real YOLO folders, validation split and nested label subsets (06a, gprdet)
 	$(DET) src/06a_prepare_real_yolo.py

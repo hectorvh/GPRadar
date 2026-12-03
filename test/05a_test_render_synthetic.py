@@ -246,3 +246,32 @@ def test_crop_rejects_unlabelled_apex():
             drawn["crop"], midpoints, dt, boxes, apexes
         )
     assert n_rej >= 0
+
+
+SAMPLE_SCENE = Path(__file__).resolve().parents[1] / "data" / "sample" / "sim" / "field_400mhz_seed182.npz"
+
+
+def test_figure_sec_gain_is_run_chain_sec_and_default_stays_agc():
+    """The SEC figure background is the run_chain SEC chain; the default is still AGC."""
+
+    import json
+
+    processing = importlib.import_module("02b_preprocessing")
+    bundle = np.load(SAMPLE_SCENE, allow_pickle=False)
+    data, dt = np.asarray(bundle["data"], dtype=float), float(bundle["dt"])
+    scene = json.loads(str(bundle["scene_json"]))
+    frequency = float(scene["frequency_hz"])
+    velocity = render.scene_sec_velocity_m_ns(scene)
+    assert velocity == pytest.approx(0.1187, abs=1e-3)
+
+    default, _p, _w = render.process_scene_array(data, dt, frequency)
+    agc, _p, _w = render.process_scene_array(data, dt, frequency, gain="agc")
+    sec, _p, _w = render.process_scene_array(data, dt, frequency, gain="sec", velocity_m_ns=velocity)
+    expected_sec, _info = processing.run_chain(
+        data, dt, frequency, gain_method="sec", velocity_m_ns=velocity, attenuation_db_m=2.0
+    )
+    np.testing.assert_array_equal(default, agc)
+    np.testing.assert_array_equal(agc, processing.run_chain(data, dt, frequency)[0])
+    np.testing.assert_array_equal(sec, expected_sec)
+    with pytest.raises(ValueError):
+        render.process_scene_array(data, dt, frequency, gain="sec")
