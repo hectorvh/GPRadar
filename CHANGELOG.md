@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - YYYY-MM-DD
+
+Documentation only. Code, figures and results are unchanged.
+
+### Documentation
+
+- Lesson learned: the detector was trained on AGC-style images and SEC, now the default in the API and UI, was compared on 2 scans only. Added to `index.html` (Interpretation and Future work), `MODEL_CARD.md` (Limitations), `README.md` and `gpr_signal_processing.md`.
+
 ## [2.0.0] - 2026-12-03
 
 From detections to buried circles and plan maps. The detector, its weights and the default processing chain are unchanged.
@@ -35,6 +43,7 @@ From detections to buried circles and plan maps. The detector, its weights and t
 
 First release: gprMax simulations, the processing chain checked against GPRPy, the locked Mendeley split, synthetic and real YOLO training, the locked-test evaluation, the ONNX export of the shipped YOLO11n detector, and the web demo samples.
 
-[Unreleased]: https://github.com/hectorvh/GPRadar/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/hectorvh/GPRadar/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/hectorvh/GPRadar/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/hectorvh/GPRadar/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/hectorvh/GPRadar/releases/tag/v1.0.0

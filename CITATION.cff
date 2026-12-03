@@ -3,7 +3,7 @@ message: "If you use this software, please cite it using the metadata below."
 type: software
 doi: 10.5281/zenodo.24339787
 title: "GPRadar: GPR processing and hyperbola detection prototype"
-version: 2.0.0
+version: 2.0.1
 date-released: 2026-12-03
 abstract: >-
   Research code for simulating (gprMax), preprocessing and detecting hyperbolas in ground-penetrating radar B-scans with a YOLO11n detector, compared with and without synthetic pre-training, and checked against GPRPy.
